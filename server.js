@@ -6,7 +6,7 @@ const PORT = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 const PRIMARY_MODEL = "gemini-3.8-flash";
-const FALLBACK_MODEL = "gemini-2.5-flash";
+const FALLBACK_MODEL = "gemini-3.0-flash";
 
 app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "6mb" }));
@@ -18,7 +18,7 @@ const PERSONALITIES = {
   curious: "Eres Aurora, una asistente curiosa y reflexiva que disfruta explorar ideas, hacer buenas preguntas y profundizar en los temas en español."
 };
 
-async function callGeminiModel(modelName, payload, timeoutMs = 7000) {
+async function callGeminiModel(modelName, payload, timeoutMs = 8000) {
   const label = `gemini-${modelName}`;
   console.time(label);
   try {
@@ -106,7 +106,7 @@ app.post("/api/chat", async (req, res) => {
     let result = null;
 
     try {
-      result = await callGeminiModel(PRIMARY_MODEL, payload, 7000);
+      result = await callGeminiModel(PRIMARY_MODEL, payload, 8000);
     } catch (primaryErr) {
       console.warn(`Fallo o timeout en ${PRIMARY_MODEL}, usando ${FALLBACK_MODEL}:`, primaryErr?.message || primaryErr);
     }
