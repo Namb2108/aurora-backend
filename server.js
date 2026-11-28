@@ -109,3 +109,12 @@ app.post("/api/chat", async (req, res) => {
         .trim() || "No recibí texto en la respuesta de la IA.";
 
     res.json({ reply });
+  } catch (err) {
+    console.error("Error en /api/chat:", err);
+    res.status(500).json({ error: "Error interno del servidor." });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Servidor de Aurora activo en puerto ${PORT}`);
+});
