@@ -114,5 +114,3 @@ app.post("/api/chat", async (req, res) => {
 app.listen(PORT, () => {
   console.log(`Servidor de Aurora activo en puerto ${PORT}`);
 });
-  console.log(`Servidor de Aurora activo en puerto ${PORT}`);
-});
