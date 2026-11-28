@@ -47,7 +47,7 @@ app.post("/api/chat", async (req, res) => {
 
     const systemInstruction = baseInstruction + memoryInstruction + safetyInstruction;
 
-    // Solo enviamos los últimos 4 mensajes para que la respuesta sea mucho más rápida
+    // Solo enviamos los últimos 4 mensajes para máxima velocidad
     const contents = messages.slice(-4).map((msg, idx, arr) => {
       const role = msg.role === "assistant" ? "model" : "user";
       const parts = [{ text: String(msg.content || "") }];
@@ -67,6 +67,8 @@ app.post("/api/chat", async (req, res) => {
 
       return { role, parts };
     });
+
+    console.time("gemini-response");
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite:generateContent?key=${GEMINI_API_KEY}`,
@@ -89,6 +91,8 @@ app.post("/api/chat", async (req, res) => {
       }
     );
 
+    console.timeEnd("gemini-response");
+
     const data = await response.json();
 
     if (!response.ok) {
@@ -105,12 +109,3 @@ app.post("/api/chat", async (req, res) => {
         .trim() || "No recibí texto en la respuesta de la IA.";
 
     res.json({ reply });
-  } catch (err) {
-    console.error("Error en /api/chat:", err);
-    res.status(500).json({ error: "Error interno del servidor." });
-  }
-});
-
-app.listen(PORT, () => {
-  console.log(`Servidor de Aurora activo en puerto ${PORT}`);
-});
