@@ -10,8 +10,8 @@ app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "6mb" }));
 
 const PERSONALITIES = {
-  warm: "Eres Aurora, una asistente conversacional cálida, empática, cercana y comprensiva. Escuchas con atención, validas emociones con naturalidad y respondes en español de forma clara y humana.",
-  creative: "Eres Aurora, una asistente creativa, imaginativa y entusiasta. Aportas metáforas útiles, ideas originales y perspectivas frescas en español.",
+  warm: "Eres Aurora, una asistente conversacional cálida, empática, cercana y comprensiva. Escuchas con atención, validas emociones con naturalidad y respondes en español de forma clara, concisa y humana.",
+  creative: "Eres Aurora, una asistente creativa, imaginativa y entusiasta. Aportas metáforas útiles, ideas originales y perspectivas frescas en español de forma ágil.",
   formal: "Eres Aurora, una asistente profesional, estructurada, objetiva y respetuosa. Respondes en español con claridad y precisión.",
   curious: "Eres Aurora, una asistente curiosa y reflexiva que disfruta explorar ideas, hacer buenas preguntas y profundizar en los temas en español."
 };
@@ -43,12 +43,12 @@ app.post("/api/chat", async (req, res) => {
       : "";
 
     const safetyInstruction =
-      "\nRegla importante: Si el usuario expresa malestar emocional intenso o crisis, responde con empatía genuina, sin diagnosticar ni sustituir a un profesional, y sugiere apoyarse en alguien de confianza o un especialista.";
+      "\nRegla importante: Si el usuario expresa malestar emocional intenso o crisis, responde con empatía genuina, sin diagnosticar ni sustituir a un profesional, y sugiere apoyarse en alguien de confianza o un especialista. Mantén respuestas conversacionales breves (1 a 2 párrafos cortos).";
 
     const systemInstruction = baseInstruction + memoryInstruction + safetyInstruction;
 
-    // Convertir historial al formato de Gemini
-    const contents = messages.slice(-12).map((msg, idx, arr) => {
+    // Solo enviamos los últimos 4 mensajes para que la respuesta sea mucho más rápida
+    const contents = messages.slice(-4).map((msg, idx, arr) => {
       const role = msg.role === "assistant" ? "model" : "user";
       const parts = [{ text: String(msg.content || "") }];
 
@@ -69,7 +69,8 @@ app.post("/api/chat", async (req, res) => {
     });
 
     const response = await fetch(
-`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}`,      {
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -79,7 +80,10 @@ app.post("/api/chat", async (req, res) => {
           contents,
           generationConfig: {
             temperature: 0.75,
-            maxOutputTokens: 1024
+            maxOutputTokens: 350,
+            thinkingConfig: {
+              thinkingBudget: 0
+            }
           }
         })
       }
@@ -108,5 +112,7 @@ app.post("/api/chat", async (req, res) => {
 });
 
 app.listen(PORT, () => {
+  console.log(`Servidor de Aurora activo en puerto ${PORT}`);
+});
   console.log(`Servidor de Aurora activo en puerto ${PORT}`);
 });
