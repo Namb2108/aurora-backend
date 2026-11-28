@@ -5,7 +5,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
-// Permite peticiones desde Google Sites y cualquier origen web
+const PRIMARY_MODEL = "gemini-3.8-flash";
+const FALLBACK_MODEL = "gemini-2.5-flash";
+
 app.use(cors({ origin: "*" }));
 app.use(express.json({ limit: "6mb" }));
 
@@ -15,6 +17,27 @@ const PERSONALITIES = {
   formal: "Eres Aurora, una asistente profesional, estructurada, objetiva y respetuosa. Respondes en español con claridad y precisión.",
   curious: "Eres Aurora, una asistente curiosa y reflexiva que disfruta explorar ideas, hacer buenas preguntas y profundizar en los temas en español."
 };
+
+async function callGeminiModel(modelName, payload, timeoutMs = 7000) {
+  const label = `gemini-${modelName}`;
+  console.time(label);
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs)
+      }
+    );
+
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    console.timeEnd(label);
+  }
+}
 
 app.get("/api/health", (req, res) => {
   res.json({
@@ -47,12 +70,10 @@ app.post("/api/chat", async (req, res) => {
 
     const systemInstruction = baseInstruction + memoryInstruction + safetyInstruction;
 
-    // Solo enviamos los últimos 4 mensajes para máxima velocidad
     const contents = messages.slice(-4).map((msg, idx, arr) => {
       const role = msg.role === "assistant" ? "model" : "user";
       const parts = [{ text: String(msg.content || "") }];
 
-      // Adjuntar imagen al último mensaje del usuario si existe
       if (image && idx === arr.length - 1 && role === "user") {
         const match = String(image).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
         if (match) {
@@ -68,42 +89,44 @@ app.post("/api/chat", async (req, res) => {
       return { role, parts };
     });
 
-    console.time("gemini-response");
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemInstruction }]
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.75,
-            maxOutputTokens: 350,
-            thinkingConfig: {
-              thinkingBudget: 0
-            }
-          }
-        })
+    const payload = {
+      systemInstruction: {
+        parts: [{ text: systemInstruction }]
+      },
+      contents,
+      generationConfig: {
+        temperature: 0.75,
+        maxOutputTokens: 350,
+        thinkingConfig: {
+          thinkingBudget: 0
+        }
       }
-    );
+    };
 
-    console.timeEnd("gemini-response");
+    let result = null;
 
-    const data = await response.json();
+    try {
+      result = await callGeminiModel(PRIMARY_MODEL, payload, 7000);
+    } catch (primaryErr) {
+      console.warn(`Fallo o timeout en ${PRIMARY_MODEL}, usando ${FALLBACK_MODEL}:`, primaryErr?.message || primaryErr);
+    }
 
-    if (!response.ok) {
-      console.error("Error de Gemini API:", data);
+    if (!result || !result.ok) {
+      if (result && !result.ok) {
+        console.warn(`Respuesta no OK (${result.status}) en ${PRIMARY_MODEL}, cambiando a ${FALLBACK_MODEL}`);
+      }
+      result = await callGeminiModel(FALLBACK_MODEL, payload, 15000);
+    }
+
+    if (!result.ok) {
+      console.error("Error de Gemini API en respaldo:", result.data);
       return res.status(502).json({
-        error: data?.error?.message || "Error al consultar el modelo de IA."
+        error: result.data?.error?.message || "Error al consultar el modelo de IA."
       });
     }
 
     const reply =
-      data?.candidates?.[0]?.content?.parts
+      result.data?.candidates?.[0]?.content?.parts
         ?.map((p) => p.text || "")
         .join("")
         .trim() || "No recibí texto en la respuesta de la IA.";
@@ -111,7 +134,7 @@ app.post("/api/chat", async (req, res) => {
     res.json({ reply });
   } catch (err) {
     console.error("Error en /api/chat:", err);
-    res.status(500).json({ error: "Error interno del servidor." });
+    res.status(500).json({ error: "Error interno del servidor o tiempo de espera agotado." });
   }
 });
 
