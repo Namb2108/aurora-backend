@@ -16,9 +16,15 @@ const PERSONALITIES = {
 };
 
 let cachedModels = null;
+let cachedAt = 0;
 
-async function getAvailableFlashModels() {
-  if (cachedModels && cachedModels.length > 0) {
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getAvailableModels() {
+  const now = Date.now();
+  if (cachedModels && cachedModels.length > 0 && now - cachedAt < 20 * 60 * 1000) {
     return cachedModels;
   }
 
@@ -31,24 +37,23 @@ async function getAvailableFlashModels() {
     throw new Error(data?.error?.message || "No se pudo obtener la lista de modelos.");
   }
 
-  // Filtrar modelos que soporten generateContent y priorizar variantes flash
   const supported = data.models
     .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
     .map((m) => m.name.replace(/^models\//, ""));
 
-  const flashModels = supported.filter((name) => name.includes("flash"));
-  const ordered = [
-    ...flashModels.filter((n) => n.includes("lite")),
-    ...flashModels.filter((n) => !n.includes("lite")),
-    ...supported.filter((n) => !n.includes("flash"))
-  ];
+  const liteModels = supported.filter((name) => name.includes("lite"));
+  const flashModels = supported.filter((name) => name.includes("flash") && !name.includes("lite"));
+  const otherModels = supported.filter((name) => !name.includes("flash") && !name.includes("lite"));
 
-  console.log("Modelos disponibles detectados para esta API Key:", ordered);
+  const ordered = [...liteModels, ...flashModels, ...otherModels];
+  console.log("Modelos ordenados por prioridad (lite -> flash -> otros):", ordered);
+
   cachedModels = ordered;
+  cachedAt = now;
   return ordered;
 }
 
-async function callGeminiModel(modelName, payload, timeoutMs = 10000) {
+async function callGeminiModel(modelName, payload, timeoutMs = 15000) {
   const label = `gemini-${modelName}`;
   console.time(label);
   try {
@@ -133,32 +138,40 @@ app.post("/api/chat", async (req, res) => {
       }
     };
 
-    const candidates = await getAvailableFlashModels();
+    const candidates = await getAvailableModels();
     if (candidates.length === 0) {
       return res.status(502).json({ error: "No hay modelos compatibles activos en esta cuenta." });
     }
 
     let lastError = "Error al consultar el modelo de IA.";
 
-    // Prueba hasta los 3 mejores modelos disponibles si alguno da 503 o timeout
-    for (const modelName of candidates.slice(0, 3)) {
-      try {
-        const result = await callGeminiModel(modelName, payload, 10000);
-        if (result.ok) {
-          const reply =
-            result.data?.candidates?.[0]?.content?.parts
-              ?.map((p) => p.text || "")
-              .join("")
-              .trim() || "No recibí texto en la respuesta de la IA.";
+    for (const modelName of candidates.slice(0, 8)) {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const result = await callGeminiModel(modelName, payload, 15000);
+          if (result.ok) {
+            const reply =
+              result.data?.candidates?.[0]?.content?.parts
+                ?.map((p) => p.text || "")
+                .join("")
+                .trim() || "No recibí texto en la respuesta de la IA.";
 
-          return res.json({ reply, model: modelName });
+            return res.json({ reply, model: modelName });
+          }
+
+          lastError = result.data?.error?.message || `HTTP ${result.status}`;
+          console.warn(`Modelo ${modelName} (intento ${attempt}) falló (${result.status}): ${lastError}`);
+
+          if (result.status === 503 || result.status === 429) {
+            await sleep(attempt * 600);
+            continue;
+          }
+          break;
+        } catch (err) {
+          lastError = err?.message || "Tiempo de espera agotado";
+          console.warn(`Timeout o error con ${modelName} (intento ${attempt}): ${lastError}`);
+          await sleep(400);
         }
-
-        lastError = result.data?.error?.message || `HTTP ${result.status}`;
-        console.warn(`Modelo ${modelName} falló (${result.status}): ${lastError}`);
-      } catch (err) {
-        lastError = err?.message || "Tiempo de espera agotado";
-        console.warn(`Timeout o error de red con ${modelName}: ${lastError}`);
       }
     }
 
