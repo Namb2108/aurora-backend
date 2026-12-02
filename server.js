@@ -22,6 +22,12 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isChatCompatibleModel(name) {
+  const lower = name.toLowerCase();
+  const excludedKeywords = ["tts", "audio", "image", "imagen", "embedding", "veo", "aqa"];
+  return !excludedKeywords.some((kw) => lower.includes(kw));
+}
+
 async function getAvailableModels() {
   const now = Date.now();
   if (cachedModels && cachedModels.length > 0 && now - cachedAt < 20 * 60 * 1000) {
@@ -39,14 +45,15 @@ async function getAvailableModels() {
 
   const supported = data.models
     .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
-    .map((m) => m.name.replace(/^models\//, ""));
+    .map((m) => m.name.replace(/^models\//, ""))
+    .filter(isChatCompatibleModel);
 
   const liteModels = supported.filter((name) => name.includes("lite"));
   const flashModels = supported.filter((name) => name.includes("flash") && !name.includes("lite"));
   const otherModels = supported.filter((name) => !name.includes("flash") && !name.includes("lite"));
 
   const ordered = [...liteModels, ...flashModels, ...otherModels];
-  console.log("Modelos ordenados por prioridad (lite -> flash -> otros):", ordered);
+  console.log("Modelos de chat limpios ordenados:", ordered);
 
   cachedModels = ordered;
   cachedAt = now;
@@ -140,7 +147,7 @@ app.post("/api/chat", async (req, res) => {
 
     const candidates = await getAvailableModels();
     if (candidates.length === 0) {
-      return res.status(502).json({ error: "No hay modelos compatibles activos en esta cuenta." });
+      return res.status(502).json({ error: "No hay modelos de chat compatibles activos en esta cuenta." });
     }
 
     let lastError = "Error al consultar el modelo de IA.";
